@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        # The plugin itself is stdlib-only; the tests import only the stdlib
+        # plus pytest (and pyyaml for the manifest check below).
+        run: pip install pytest pyyaml
+
+      - name: Unit tests (pytest, no network)
+        run: python -m pytest -q
+
+      - name: Manifest parses and declarations hold
+        run: |
+          python - <<'EOF'
+          import yaml
+
+          with open('plugin.yaml', encoding='utf-8') as fh:
+              plugin = yaml.safe_load(fh)
+
+          assert plugin['name'] == 'host-resources', plugin['name']
+          assert 'pre_llm_call' in plugin['provides_hooks'], plugin['provides_hooks']
+          assert 'host_resources' in plugin['provides_tools'], plugin['provides_tools']
+          print(f"manifest OK, version {plugin['version']}")
+          EOF

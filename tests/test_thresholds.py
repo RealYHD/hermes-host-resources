@@ -140,6 +140,35 @@ def test_bad_settings_fall_back_to_defaults(monkeypatch):
     ]
 
 
+def test_each_threshold_can_be_disabled_independently(monkeypatch):
+    # everything breaching at once...
+    bad = snap(load1=9.0, mem_avail_mib=1024, swap_used_mib=4000,
+               gpus=[gpu(99)], cpu_count=8)
+    prev = 3000 * MIB
+    assert len(runtime.evaluate_warnings(bad, prev)) == 4
+
+    # ...and each off in turn removes only its own warning
+    for key, expected in [
+        ("warn_mem_enabled", ["load 9.0 > 8", "swap +1000M", "gpu0 util 99%"]),
+        ("warn_load_enabled", ["mem 1.0G free < 2.0G", "swap +1000M",
+                               "gpu0 util 99%"]),
+        ("warn_swap_enabled", ["mem 1.0G free < 2.0G", "load 9.0 > 8",
+                               "gpu0 util 99%"]),
+        ("warn_gpu_enabled", ["mem 1.0G free < 2.0G", "load 9.0 > 8",
+                              "swap +1000M"]),
+    ]:
+        monkeypatch.setattr(runtime, "_setting", _fake_settings({key: False}))
+        assert runtime.evaluate_warnings(bad, prev) == expected, key
+
+    # a bogus truthy value still disables nothing by accident: only real
+    # booleans/strings flip it (fail-open to on)
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_gpu_enabled": "nonsense"}))
+    assert runtime.evaluate_warnings(bad, prev) == [
+        "mem 1.0G free < 2.0G", "load 9.0 > 8", "swap +1000M",
+        "gpu0 util 99%"]
+
+
 # ─── the escalating WARN line ────────────────────────────────────────────────
 
 def test_build_line_normal_when_healthy():

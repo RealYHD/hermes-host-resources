@@ -37,3 +37,19 @@ config_schema:
     type: number
     default: 1.0
     description: WARN when load1 exceeds cpu_count * this multiplier (1.0 = load1 > cpu_count).
+  warn_mem_enabled:
+    type: boolean
+    default: true
+    description: Enable the memory warning (off = never warn on low MemAvailable).
+  warn_load_enabled:
+    type: boolean
+    default: true
+    description: Enable the load warning.
+  warn_swap_enabled:
+    type: boolean
+    default: true
+    description: Enable the swap-growth warning.
+  warn_gpu_enabled:
+    type: boolean
+    default: true
+    description: Enable the GPU-utilization warning (off = GPU util never warns; useful when a GPU is pinned by design).

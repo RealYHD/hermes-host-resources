@@ -304,30 +304,35 @@ def evaluate_warnings(snap: dict, prev_swap_used: int | None = None) -> list:
     gpu_warn = _num(_setting("warn_gpu_util", WARN_GPU_UTIL), WARN_GPU_UTIL, int)
     load_mult = _num(_setting("warn_load_multiplier", WARN_LOAD_MULTIPLIER),
                      WARN_LOAD_MULTIPLIER, float)
+    mem_on = _as_bool(_setting("warn_mem_enabled", True), True)
+    load_on = _as_bool(_setting("warn_load_enabled", True), True)
+    swap_on = _as_bool(_setting("warn_swap_enabled", True), True)
+    gpu_on = _as_bool(_setting("warn_gpu_enabled", True), True)
 
     warns: list[str] = []
     mem, load = snap.get("mem") or {}, snap.get("load") or {}
 
     avail = mem.get("MemAvailable")
-    if avail is not None and avail < mem_warn:
+    if mem_on and avail is not None and avail < mem_warn:
         warns.append(f"mem {_gfmt(avail)} free < {_gfmt(mem_warn)}")
 
     load1, nproc = load.get("load1"), snap.get("cpu_count")
-    if load1 is not None and nproc:
+    if load_on and load1 is not None and nproc:
         limit = nproc * load_mult
         if load1 > limit:
             warns.append(f"load {load1:.1f} > {limit:g}")
 
     used = snap.get("swap_used")
-    if used is not None and prev_swap_used is not None:
+    if swap_on and used is not None and prev_swap_used is not None:
         growth = used - prev_swap_used
         if growth > swap_warn:
             warns.append(f"swap +{_delta_fmt(growth)}")
 
-    for gpu in snap.get("gpus") or []:
-        util = gpu.get("util_pct")
-        if util is not None and util > gpu_warn:
-            warns.append(f"gpu{gpu.get('index', 0)} util {util}%")
+    if gpu_on:
+        for gpu in snap.get("gpus") or []:
+            util = gpu.get("util_pct")
+            if util is not None and util > gpu_warn:
+                warns.append(f"gpu{gpu.get('index', 0)} util {util}%")
 
     return warns
 

@@ -74,6 +74,16 @@ hermes config set plugins.entries.host-resources.settings.warn_swap_growth_mib 5
 hermes config set plugins.entries.host-resources.settings.warn_gpu_util 90
 ```
 
+Each warning can also be switched off on its own, keeping the others active —
+handy when a metric is pinned by design (e.g. a GPU that runs hot all day):
+
+```bash
+hermes config set plugins.entries.host-resources.settings.warn_gpu_enabled false
+hermes config set plugins.entries.host-resources.settings.warn_mem_enabled true
+hermes config set plugins.entries.host-resources.settings.warn_load_enabled true
+hermes config set plugins.entries.host-resources.settings.warn_swap_enabled true
+```
+
 ## Install
 
 ```bash
@@ -108,7 +118,7 @@ drivers) — missing is never rendered as `0`.
 ## Development
 
 ```bash
-python3 -m pytest -q          # 35 tests: line formatting + thresholds, faked /proc data
+python3 -m pytest -q          # 36 tests: line formatting + thresholds, faked /proc data
 hermes plugins validate .     # manifest, capability probe, declared-vs-registered
 ```
 

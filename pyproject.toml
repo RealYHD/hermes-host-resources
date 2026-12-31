@@ -1,0 +1,4 @@
+# Pytest configuration: the plugin root is not an installed package, so tests
+# import runtime.py / __init__.py via importlib from their file paths.
+[tool.pytest.ini_options]
+testpaths = ["tests"]

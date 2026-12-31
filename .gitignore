@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / release tooling
+node_modules/
+
+# Plugin runtime data
+plugin-data/
+
+# OS
+.DS_Store

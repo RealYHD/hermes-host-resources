@@ -1,0 +1,35 @@
+name: host-resources
+label: Host Resources
+kind: standalone
+version: "0.1.0"
+manifest_version: 2
+requires_hermes: ">=0.23.6"
+license: Apache-2.0
+description: >-
+  Injects one compact host compute status line (CPU load, memory, swap, GPU)
+  into every agent turn via the pre_llm_call hook — escalating to a WARN line
+  when a threshold breaches — and registers the host_resources detail tool.
+  Observation only; every path fails open.
+author: Harrison Deng
+provides_tools:
+  - host_resources
+provides_hooks:
+  - pre_llm_call
+provides_middleware: []
+config_schema:
+  enabled:
+    type: boolean
+    default: true
+    description: Inject the one-line host status into every turn.
+  warn_mem_mib:
+    type: integer
+    default: 2048
+    description: WARN when MemAvailable drops below this many MiB.
+  warn_swap_growth_mib:
+    type: integer
+    default: 500
+    description: WARN when SwapUsed grows by more than this many MiB since the last turn.
+  warn_gpu_util:
+    type: integer
+    default: 90
+    description: WARN when any GPU utilization exceeds this percentage.

@@ -91,6 +91,123 @@ def test_all_conditions_report_together():
                      "swap +1000M", "gpu0 util 99%"]
 
 
+# ─── configurable thresholds ─────────────────────────────────────────────────
+
+def _fake_settings(values):
+    def fake(key, default):
+        return values[key] if key in values else default
+    return fake
+
+
+def test_load_multiplier_is_configurable(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_load_multiplier": 2.0}))
+    # 17 > 8 * 2.0 = 16 → warns; 15 does not
+    assert runtime.evaluate_warnings(snap(load1=17.0, cpu_count=8)) == [
+        "load 17.0 > 16"
+    ]
+    assert runtime.evaluate_warnings(snap(load1=15.0, cpu_count=8)) == []
+
+
+def test_mem_and_gpu_thresholds_are_configurable(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_mem_mib": 4096, "warn_gpu_util": 50}))
+    assert runtime.evaluate_warnings(snap(mem_avail_mib=3000)) == [
+        "mem 2.9G free < 4.0G"
+    ]
+    assert runtime.evaluate_warnings(snap(gpus=[gpu(51)])) == ["gpu0 util 51%"]
+    assert runtime.evaluate_warnings(snap(gpus=[gpu(49)])) == []
+
+
+def test_bad_settings_fall_back_to_defaults(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_mem_mib": "abc",
+                                        "warn_swap_growth_mib": None,
+                                        "warn_gpu_util": [],
+                                        "warn_load_multiplier": "x"}))
+    # defaults: mem 2 GiB, swap 500 MiB, gpu 90 %, load multiplier 1.0
+    assert runtime.evaluate_warnings(snap(mem_avail_mib=2047)) == [
+        "mem 2.0G free < 2.0G"
+    ]
+    assert runtime.evaluate_warnings(snap(mem_avail_mib=2048)) == []
+    assert runtime.evaluate_warnings(snap(load1=8.1, cpu_count=8)) == [
+        "load 8.1 > 8"
+    ]
+    assert runtime.evaluate_warnings(snap(gpus=[gpu(91)])) == ["gpu0 util 91%"]
+    prev = 1000 * MIB
+    assert runtime.evaluate_warnings(snap(swap_used_mib=1501), prev) == [
+        "swap +501M"
+    ]
+
+
+def test_each_threshold_can_be_disabled_independently(monkeypatch):
+    # everything breaching at once...
+    bad = snap(load1=9.0, mem_avail_mib=1024, swap_used_mib=4000,
+               gpus=[gpu(99)], cpu_count=8)
+    prev = 3000 * MIB
+    assert len(runtime.evaluate_warnings(bad, prev)) == 4
+
+    # ...and each off in turn removes only its own warning
+    for key, expected in [
+        ("warn_mem_enabled", ["load 9.0 > 8", "swap +1000M", "gpu0 util 99%"]),
+        ("warn_load_enabled", ["mem 1.0G free < 2.0G", "swap +1000M",
+                               "gpu0 util 99%"]),
+        ("warn_swap_enabled", ["mem 1.0G free < 2.0G", "load 9.0 > 8",
+                               "gpu0 util 99%"]),
+        ("warn_gpu_enabled", ["mem 1.0G free < 2.0G", "load 9.0 > 8",
+                              "swap +1000M"]),
+    ]:
+        monkeypatch.setattr(runtime, "_setting", _fake_settings({key: False}))
+        assert runtime.evaluate_warnings(bad, prev) == expected, key
+
+    # a bogus truthy value still disables nothing by accident: only real
+    # booleans/strings flip it (fail-open to on)
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_gpu_enabled": "nonsense"}))
+    assert runtime.evaluate_warnings(bad, prev) == [
+        "mem 1.0G free < 2.0G", "load 9.0 > 8", "swap +1000M",
+        "gpu0 util 99%"]
+
+
+# ─── per-metric show toggles (independent of warn_*_enabled) ─────────────────
+
+def test_show_toggles_hide_segments_from_line(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"show_gpu_segments": False}))
+    line = runtime.format_status_line(snap(gpus=[gpu(50)]))
+    assert "gpu" not in line
+    assert line.startswith("[host] load ")
+
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"show_mem_segments": False,
+                                        "show_swap_segments": False}))
+    line = runtime.format_status_line(snap())
+    assert "mem" not in line and "swap" not in line
+
+    # all four hidden with no breach → nothing injected at all
+    monkeypatch.setattr(runtime, "_setting", _fake_settings({
+        "show_load_segments": False, "show_mem_segments": False,
+        "show_swap_segments": False, "show_gpu_segments": False}))
+    line, warns = runtime.build_status_line(snap())
+    assert line is None and warns == []
+
+
+def test_warn_fires_even_when_segment_hidden(monkeypatch):
+    # GPU pinned-high case: never warn, never show the figures
+    monkeypatch.setattr(runtime, "_setting", _fake_settings({
+        "warn_gpu_enabled": False, "show_gpu_segments": False}))
+    line, warns = runtime.build_status_line(snap(gpus=[gpu(99)]))
+    assert warns == []
+    assert "gpu" not in line
+
+    # warning on, segment hidden: breach still escalates, line carries only warns
+    monkeypatch.setattr(runtime, "_setting", _fake_settings({
+        "show_gpu_segments": False}))
+    line, warns = runtime.build_status_line(snap(gpus=[gpu(99)]))
+    assert warns == ["gpu0 util 99%"]
+    assert line.startswith("[host][WARN×1] gpu0 util 99%")
+
+
 # ─── the escalating WARN line ────────────────────────────────────────────────
 
 def test_build_line_normal_when_healthy():

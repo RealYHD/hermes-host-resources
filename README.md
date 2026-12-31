@@ -52,25 +52,46 @@ simply omits GPU segments and the tool reports `gpu_error` — it never raises.
 
 ### WARN thresholds
 
-| Condition | Breach |
+| Condition | Breach (default) |
 |---|---|
-| Memory | `MemAvailable` < 2 GiB |
-| Load | `load1` > CPU thread count |
-| Swap growth | `SwapUsed` grew > 500 MiB since the previous turn |
-| GPU | any GPU utilization > 90 % |
+| Memory | `MemAvailable` < `warn_mem_mib` (2048) |
+| Load | `load1` > CPU thread count × `warn_load_multiplier` (1.0) |
+| Swap growth | `SwapUsed` grew > `warn_swap_growth_mib` (500) since the previous turn |
+| GPU | any GPU utilization > `warn_gpu_util` (90) % |
 
 On a breach the line is **augmented**, not replaced: `[host][WARN×N] <breaches> · <normal line>`.
 `N` is the number of consecutive breaching turns (escalation); it resets to 1
 on the first breach after a clean turn. Growth needs a baseline, so the first
 turn of a session never warns about swap.
 
-All four thresholds are tunable per install:
+All thresholds are tunable per install; bad values fall back to the defaults:
 
 ```bash
 hermes config set plugins.entries.host-resources.settings.enabled true
 hermes config set plugins.entries.host-resources.settings.warn_mem_mib 2048
+hermes config set plugins.entries.host-resources.settings.warn_load_multiplier 1.0
 hermes config set plugins.entries.host-resources.settings.warn_swap_growth_mib 500
 hermes config set plugins.entries.host-resources.settings.warn_gpu_util 90
+```
+
+Each warning can also be switched off on its own, keeping the others active —
+handy when a metric is pinned by design (e.g. a GPU that runs hot all day):
+
+```bash
+hermes config set plugins.entries.host-resources.settings.warn_gpu_enabled false
+hermes config set plugins.entries.host-resources.settings.warn_mem_enabled true
+hermes config set plugins.entries.host-resources.settings.warn_load_enabled true
+hermes config set plugins.entries.host-resources.settings.warn_swap_enabled true
+```
+
+Independently of the warnings, each metric's segment can be hidden from the
+per-turn line entirely (`show_load_segments`, `show_mem_segments`,
+`show_swap_segments`, `show_gpu_segments`, default true). Hiding a segment
+never silences its warning, and hiding all four injects nothing at all:
+
+```bash
+hermes config set plugins.entries.host-resources.settings.show_gpu_segments false
+hermes config set plugins.entries.host-resources.settings.show_load_segments false
 ```
 
 ## Install
@@ -107,7 +128,7 @@ drivers) — missing is never rendered as `0`.
 ## Development
 
 ```bash
-python3 -m pytest -q          # 32 tests: line formatting + thresholds, faked /proc data
+python3 -m pytest -q          # 38 tests: line formatting + thresholds, faked /proc data
 hermes plugins validate .     # manifest, capability probe, declared-vs-registered
 ```
 
@@ -139,7 +160,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 - Swap growth is measured against the previous **plugin turn** — a swap spike
   between turns is attributed to the turn where it is first observed.
 - The injected line is persisted with the turn (as `api_content`), so resumed
-  sessions and compaction see exactly what the model saw.
+  sessions and compaction see exactly what the model saw. Append-every-turn
+  is the settled design: latest-turn-only (ephemeral) injection was evaluated
+  and rejected — Hermes has no post-turn hook to strip prior lines without a
+  core patch, and ~50 tokens/turn is negligible against a 524K window.
 
 ## License
 

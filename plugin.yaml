@@ -53,3 +53,19 @@ config_schema:
     type: boolean
     default: true
     description: Enable the GPU-utilization warning (off = GPU util never warns; useful when a GPU is pinned by design).
+  show_load_segments:
+    type: boolean
+    default: true
+    description: Include the load segment in the per-turn status line at all.
+  show_mem_segments:
+    type: boolean
+    default: true
+    description: Include the memory segment in the per-turn status line at all.
+  show_swap_segments:
+    type: boolean
+    default: true
+    description: Include the swap segment in the per-turn status line at all.
+  show_gpu_segments:
+    type: boolean
+    default: true
+    description: Include GPU segments in the per-turn status line at all (off = GPU figures never injected, even without a warning).

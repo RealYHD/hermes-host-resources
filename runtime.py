@@ -242,6 +242,60 @@ def _delta_fmt(nbytes: int) -> str:
     return _gfmt(nbytes)
 
 
+def _visible_parts(snap: dict) -> list:
+    """Status-line segments for *snap*, honouring show_*_segments toggles.
+
+    Each metric's segments can be hidden from the injected line entirely
+    (show_load_segments / show_mem_segments / show_swap_segments /
+    show_gpu_segments, default true) independently of whether its threshold
+    warning fires (warn_*_enabled).
+    """
+    show_load = _as_bool(_setting("show_load_segments", True), True)
+    show_mem = _as_bool(_setting("show_mem_segments", True), True)
+    show_swap = _as_bool(_setting("show_swap_segments", True), True)
+    show_gpu = _as_bool(_setting("show_gpu_segments", True), True)
+
+    load, mem, gpus = snap.get("load") or {}, snap.get("mem") or {}, snap.get("gpus") or []
+    parts: list[str] = []
+
+    if show_load:
+        load1 = load.get("load1")
+        if load1 is None:
+            parts.append("load n/a")
+        else:
+            parts.append(f"load {load1:.1f} ({snap.get('cpu_count', 0)} thr)")
+
+    if show_mem:
+        avail, total = mem.get("MemAvailable"), mem.get("MemTotal")
+        if avail is None or total is None:
+            parts.append("mem n/a")
+        else:
+            parts.append(f"mem {_gfmt(avail)} free/{_gfmt(total)}")
+
+    if show_swap:
+        used = snap.get("swap_used")
+        if used is None:
+            parts.append("swap n/a")
+        elif mem.get("SwapTotal", 0) == 0:
+            parts.append("swap none")
+        else:
+            parts.append(f"swap {_gfmt(used)}")
+
+    if show_gpu:
+        for gpu in gpus:
+            idx = gpu.get("index", 0)
+            used_mib, total_mib = gpu.get("mem_used_mib"), gpu.get("mem_total_mib")
+            util = gpu.get("util_pct")
+            if used_mib is None or total_mib is None:
+                parts.append(f"gpu{idx} mem n/a")
+                continue
+            free_bytes = max(0, total_mib - used_mib) * MIB
+            util_txt = f"{util}%" if util is not None else "n/a%"
+            parts.append(f"gpu{idx} {_gfmt(free_bytes)} free {util_txt}")
+
+    return parts
+
+
 def format_status_line(snap: dict) -> str:
     """The normal one-line readout.
 
@@ -252,42 +306,9 @@ def format_status_line(snap: dict) -> str:
     - The swap segment is swap **used** — the quantity the growth warning
       monitors.
     - GPU segments are omitted entirely when nvidia-smi is unavailable.
+    - Segments of metrics with show_*_segments false are omitted entirely.
     """
-    load, mem, gpus = snap.get("load") or {}, snap.get("mem") or {}, snap.get("gpus") or []
-    parts: list[str] = []
-
-    load1 = load.get("load1")
-    if load1 is None:
-        parts.append("load n/a")
-    else:
-        parts.append(f"load {load1:.1f} ({snap.get('cpu_count', 0)} thr)")
-
-    avail, total = mem.get("MemAvailable"), mem.get("MemTotal")
-    if avail is None or total is None:
-        parts.append("mem n/a")
-    else:
-        parts.append(f"mem {_gfmt(avail)} free/{_gfmt(total)}")
-
-    used = snap.get("swap_used")
-    if used is None:
-        parts.append("swap n/a")
-    elif mem.get("SwapTotal", 0) == 0:
-        parts.append("swap none")
-    else:
-        parts.append(f"swap {_gfmt(used)}")
-
-    for gpu in gpus:
-        idx = gpu.get("index", 0)
-        used_mib, total_mib = gpu.get("mem_used_mib"), gpu.get("mem_total_mib")
-        util = gpu.get("util_pct")
-        if used_mib is None or total_mib is None:
-            parts.append(f"gpu{idx} mem n/a")
-            continue
-        free_bytes = max(0, total_mib - used_mib) * MIB
-        util_txt = f"{util}%" if util is not None else "n/a%"
-        parts.append(f"gpu{idx} {_gfmt(free_bytes)} free {util_txt}")
-
-    return "[host] " + " · ".join(parts)
+    return "[host] " + " · ".join(_visible_parts(snap))
 
 
 # ─── thresholds ──────────────────────────────────────────────────────────────
@@ -346,17 +367,19 @@ def build_status_line(snap: dict, state: dict | None = None) -> tuple:
     """
     state = {} if state is None else state
     warns = evaluate_warnings(snap, state.get("prev_swap_used"))
-    base = format_status_line(snap)
+    parts = _visible_parts(snap)
 
     state["prev_swap_used"] = snap.get("swap_used")
     if warns:
         state["warn_streak"] = int(state.get("warn_streak") or 0) + 1
         line = (f"[host][WARN×{state['warn_streak']}] "
-                + " · ".join(warns) + " · " + base[len("[host] "):])
+                + " · ".join(warns + parts))
         return line, warns
 
     state["warn_streak"] = 0
-    return base, warns
+    if not parts:
+        return None, warns  # every metric hidden: inject nothing
+    return "[host] " + " · ".join(parts), warns
 
 
 # ─── process / disk detail ───────────────────────────────────────────────────
@@ -438,7 +461,7 @@ def host_status_hook(**_kwargs) -> dict | None:
         if not _as_bool(_setting("enabled", True), True):
             return None
         line, _ = build_status_line(take_snapshot(), _STATE)
-        return {"context": line}
+        return {"context": line} if line else None
     except Exception:
         return None  # fail open: the turn proceeds un-injected
 

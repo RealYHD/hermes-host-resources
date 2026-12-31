@@ -84,6 +84,16 @@ hermes config set plugins.entries.host-resources.settings.warn_load_enabled true
 hermes config set plugins.entries.host-resources.settings.warn_swap_enabled true
 ```
 
+Independently of the warnings, each metric's segment can be hidden from the
+per-turn line entirely (`show_load_segments`, `show_mem_segments`,
+`show_swap_segments`, `show_gpu_segments`, default true). Hiding a segment
+never silences its warning, and hiding all four injects nothing at all:
+
+```bash
+hermes config set plugins.entries.host-resources.settings.show_gpu_segments false
+hermes config set plugins.entries.host-resources.settings.show_load_segments false
+```
+
 ## Install
 
 ```bash
@@ -118,7 +128,7 @@ drivers) — missing is never rendered as `0`.
 ## Development
 
 ```bash
-python3 -m pytest -q          # 36 tests: line formatting + thresholds, faked /proc data
+python3 -m pytest -q          # 38 tests: line formatting + thresholds, faked /proc data
 hermes plugins validate .     # manifest, capability probe, declared-vs-registered
 ```
 

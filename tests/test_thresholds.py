@@ -169,6 +169,45 @@ def test_each_threshold_can_be_disabled_independently(monkeypatch):
         "gpu0 util 99%"]
 
 
+# ─── per-metric show toggles (independent of warn_*_enabled) ─────────────────
+
+def test_show_toggles_hide_segments_from_line(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"show_gpu_segments": False}))
+    line = runtime.format_status_line(snap(gpus=[gpu(50)]))
+    assert "gpu" not in line
+    assert line.startswith("[host] load ")
+
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"show_mem_segments": False,
+                                        "show_swap_segments": False}))
+    line = runtime.format_status_line(snap())
+    assert "mem" not in line and "swap" not in line
+
+    # all four hidden with no breach → nothing injected at all
+    monkeypatch.setattr(runtime, "_setting", _fake_settings({
+        "show_load_segments": False, "show_mem_segments": False,
+        "show_swap_segments": False, "show_gpu_segments": False}))
+    line, warns = runtime.build_status_line(snap())
+    assert line is None and warns == []
+
+
+def test_warn_fires_even_when_segment_hidden(monkeypatch):
+    # GPU pinned-high case: never warn, never show the figures
+    monkeypatch.setattr(runtime, "_setting", _fake_settings({
+        "warn_gpu_enabled": False, "show_gpu_segments": False}))
+    line, warns = runtime.build_status_line(snap(gpus=[gpu(99)]))
+    assert warns == []
+    assert "gpu" not in line
+
+    # warning on, segment hidden: breach still escalates, line carries only warns
+    monkeypatch.setattr(runtime, "_setting", _fake_settings({
+        "show_gpu_segments": False}))
+    line, warns = runtime.build_status_line(snap(gpus=[gpu(99)]))
+    assert warns == ["gpu0 util 99%"]
+    assert line.startswith("[host][WARN×1] gpu0 util 99%")
+
+
 # ─── the escalating WARN line ────────────────────────────────────────────────
 
 def test_build_line_normal_when_healthy():

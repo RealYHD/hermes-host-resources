@@ -150,7 +150,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 - Swap growth is measured against the previous **plugin turn** — a swap spike
   between turns is attributed to the turn where it is first observed.
 - The injected line is persisted with the turn (as `api_content`), so resumed
-  sessions and compaction see exactly what the model saw.
+  sessions and compaction see exactly what the model saw. Append-every-turn
+  is the settled design: latest-turn-only (ephemeral) injection was evaluated
+  and rejected — Hermes has no post-turn hook to strip prior lines without a
+  core patch, and ~50 tokens/turn is negligible against a 524K window.
 
 ## License
 

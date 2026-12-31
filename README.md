@@ -52,23 +52,24 @@ simply omits GPU segments and the tool reports `gpu_error` — it never raises.
 
 ### WARN thresholds
 
-| Condition | Breach |
+| Condition | Breach (default) |
 |---|---|
-| Memory | `MemAvailable` < 2 GiB |
-| Load | `load1` > CPU thread count |
-| Swap growth | `SwapUsed` grew > 500 MiB since the previous turn |
-| GPU | any GPU utilization > 90 % |
+| Memory | `MemAvailable` < `warn_mem_mib` (2048) |
+| Load | `load1` > CPU thread count × `warn_load_multiplier` (1.0) |
+| Swap growth | `SwapUsed` grew > `warn_swap_growth_mib` (500) since the previous turn |
+| GPU | any GPU utilization > `warn_gpu_util` (90) % |
 
 On a breach the line is **augmented**, not replaced: `[host][WARN×N] <breaches> · <normal line>`.
 `N` is the number of consecutive breaching turns (escalation); it resets to 1
 on the first breach after a clean turn. Growth needs a baseline, so the first
 turn of a session never warns about swap.
 
-All four thresholds are tunable per install:
+All thresholds are tunable per install; bad values fall back to the defaults:
 
 ```bash
 hermes config set plugins.entries.host-resources.settings.enabled true
 hermes config set plugins.entries.host-resources.settings.warn_mem_mib 2048
+hermes config set plugins.entries.host-resources.settings.warn_load_multiplier 1.0
 hermes config set plugins.entries.host-resources.settings.warn_swap_growth_mib 500
 hermes config set plugins.entries.host-resources.settings.warn_gpu_util 90
 ```
@@ -107,7 +108,7 @@ drivers) — missing is never rendered as `0`.
 ## Development
 
 ```bash
-python3 -m pytest -q          # 32 tests: line formatting + thresholds, faked /proc data
+python3 -m pytest -q          # 35 tests: line formatting + thresholds, faked /proc data
 hermes plugins validate .     # manifest, capability probe, declared-vs-registered
 ```
 

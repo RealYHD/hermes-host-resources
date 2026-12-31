@@ -33,3 +33,7 @@ config_schema:
     type: integer
     default: 90
     description: WARN when any GPU utilization exceeds this percentage.
+  warn_load_multiplier:
+    type: number
+    default: 1.0
+    description: WARN when load1 exceeds cpu_count * this multiplier (1.0 = load1 > cpu_count).

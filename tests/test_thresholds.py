@@ -91,6 +91,55 @@ def test_all_conditions_report_together():
                      "swap +1000M", "gpu0 util 99%"]
 
 
+# ─── configurable thresholds ─────────────────────────────────────────────────
+
+def _fake_settings(values):
+    def fake(key, default):
+        return values[key] if key in values else default
+    return fake
+
+
+def test_load_multiplier_is_configurable(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_load_multiplier": 2.0}))
+    # 17 > 8 * 2.0 = 16 → warns; 15 does not
+    assert runtime.evaluate_warnings(snap(load1=17.0, cpu_count=8)) == [
+        "load 17.0 > 16"
+    ]
+    assert runtime.evaluate_warnings(snap(load1=15.0, cpu_count=8)) == []
+
+
+def test_mem_and_gpu_thresholds_are_configurable(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_mem_mib": 4096, "warn_gpu_util": 50}))
+    assert runtime.evaluate_warnings(snap(mem_avail_mib=3000)) == [
+        "mem 2.9G free < 4.0G"
+    ]
+    assert runtime.evaluate_warnings(snap(gpus=[gpu(51)])) == ["gpu0 util 51%"]
+    assert runtime.evaluate_warnings(snap(gpus=[gpu(49)])) == []
+
+
+def test_bad_settings_fall_back_to_defaults(monkeypatch):
+    monkeypatch.setattr(runtime, "_setting",
+                        _fake_settings({"warn_mem_mib": "abc",
+                                        "warn_swap_growth_mib": None,
+                                        "warn_gpu_util": [],
+                                        "warn_load_multiplier": "x"}))
+    # defaults: mem 2 GiB, swap 500 MiB, gpu 90 %, load multiplier 1.0
+    assert runtime.evaluate_warnings(snap(mem_avail_mib=2047)) == [
+        "mem 2.0G free < 2.0G"
+    ]
+    assert runtime.evaluate_warnings(snap(mem_avail_mib=2048)) == []
+    assert runtime.evaluate_warnings(snap(load1=8.1, cpu_count=8)) == [
+        "load 8.1 > 8"
+    ]
+    assert runtime.evaluate_warnings(snap(gpus=[gpu(91)])) == ["gpu0 util 91%"]
+    prev = 1000 * MIB
+    assert runtime.evaluate_warnings(snap(swap_used_mib=1501), prev) == [
+        "swap +501M"
+    ]
+
+
 # ─── the escalating WARN line ────────────────────────────────────────────────
 
 def test_build_line_normal_when_healthy():

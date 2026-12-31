@@ -27,6 +27,16 @@ GIB = 1024 * MIB
 WARN_MEM_AVAILABLE = 2 * GIB          # MemAvailable < 2 GiB
 WARN_SWAP_GROWTH = 500 * MIB          # SwapUsed grew > 500 MiB since last turn
 WARN_GPU_UTIL = 90                    # any GPU utilization > 90 %
+WARN_LOAD_MULTIPLIER = 1.0            # load1 > cpu_count * multiplier
+
+
+def _num(value, default, cast):
+    """Coerce a setting to *cast*; bad/missing values fall back to *default*."""
+    try:
+        return cast(value)
+    except (TypeError, ValueError):
+        return default
+
 
 NVIDIA_CACHE_TTL = 5.0                # seconds
 NVIDIA_TIMEOUT = 2.0                  # seconds
@@ -284,11 +294,16 @@ def format_status_line(snap: dict) -> str:
 
 def evaluate_warnings(snap: dict, prev_swap_used: int | None = None) -> list:
     """Breach list for one snapshot. Strict inequalities, per spec:
-    MemAvailable < 2 GiB · load1 > cpu_count · SwapUsed growth > 500 MiB ·
-    any GPU util > 90 %."""
-    mem_warn = int(_setting("warn_mem_mib", WARN_MEM_AVAILABLE // MIB)) * MIB
-    swap_warn = int(_setting("warn_swap_growth_mib", WARN_SWAP_GROWTH // MIB)) * MIB
-    gpu_warn = int(_setting("warn_gpu_util", WARN_GPU_UTIL))
+    MemAvailable < warn_mem_mib · load1 > cpu_count * warn_load_multiplier ·
+    SwapUsed growth > warn_swap_growth_mib · any GPU util > warn_gpu_util %.
+    All four thresholds are configurable; bad settings fall back to defaults."""
+    mem_warn = _num(_setting("warn_mem_mib", WARN_MEM_AVAILABLE // MIB),
+                    WARN_MEM_AVAILABLE // MIB, int) * MIB
+    swap_warn = _num(_setting("warn_swap_growth_mib", WARN_SWAP_GROWTH // MIB),
+                     WARN_SWAP_GROWTH // MIB, int) * MIB
+    gpu_warn = _num(_setting("warn_gpu_util", WARN_GPU_UTIL), WARN_GPU_UTIL, int)
+    load_mult = _num(_setting("warn_load_multiplier", WARN_LOAD_MULTIPLIER),
+                     WARN_LOAD_MULTIPLIER, float)
 
     warns: list[str] = []
     mem, load = snap.get("mem") or {}, snap.get("load") or {}
@@ -298,8 +313,10 @@ def evaluate_warnings(snap: dict, prev_swap_used: int | None = None) -> list:
         warns.append(f"mem {_gfmt(avail)} free < {_gfmt(mem_warn)}")
 
     load1, nproc = load.get("load1"), snap.get("cpu_count")
-    if load1 is not None and nproc and load1 > nproc:
-        warns.append(f"load {load1:.1f} > {nproc}")
+    if load1 is not None and nproc:
+        limit = nproc * load_mult
+        if load1 > limit:
+            warns.append(f"load {load1:.1f} > {limit:g}")
 
     used = snap.get("swap_used")
     if used is not None and prev_swap_used is not None:
